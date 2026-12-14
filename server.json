@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.digitalfuture/filingfeed-x402",
+  "title": "FilingFeed — SEC EDGAR, XBRL & US Regulations API",
+  "description": "Clean SEC EDGAR filings (10-K/10-Q/8-K/Form 4), XBRL financials & US Federal Register JSON (x402).",
+  "version": "0.1.0",
+  "repository": {
+    "url": "https://github.com/digitalfuture/filingfeed-x402",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://filingfeed.pulauberapi.workers.dev/mcp"
+    }
+  ]
+}

@@ -1,0 +1,140 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+
+function loadEnvFile(filePath) {
+  const env = {};
+  if (!fs.existsSync(filePath)) return env;
+  for (const line of fs.readFileSync(filePath, "utf8").split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith("#")) continue;
+    const eq = t.indexOf("=");
+    if (eq === -1) continue;
+    env[t.slice(0, eq).trim()] = t.slice(eq + 1).trim();
+  }
+  return env;
+}
+
+const guardEnv = loadEnvFile(path.resolve(rootDir, "..", "agentguard", ".env.local"));
+const fileEnv = { ...guardEnv, ...loadEnvFile(path.join(rootDir, ".env.local")) };
+const token = process.env.CLOUDFLARE_API_TOKEN || fileEnv.CLOUDFLARE_API_TOKEN;
+const accountId = process.env.CLOUDFLARE_ACCOUNT_ID || fileEnv.CLOUDFLARE_ACCOUNT_ID;
+const scriptName = "filingfeed";
+const dbName = "filingfeed-db";
+
+if (!token || !accountId) {
+  console.error("Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID");
+  process.exit(1);
+}
+
+const API = `https://api.cloudflare.com/client/v4/accounts/${accountId}`;
+const authHeaders = { Authorization: `Bearer ${token}` };
+
+async function cfJson(urlPath, init = {}) {
+  const res = await fetch(`${API}${urlPath}`, { ...init, headers: { ...authHeaders, ...(init.headers || {}) } });
+  const data = await res.json();
+  if (!res.ok || data.success === false) {
+    throw new Error(`Cloudflare API error (${res.status}) ${urlPath}: ${JSON.stringify(data.errors || data)}`);
+  }
+  return data.result;
+}
+
+async function waitForHealth(publicUrl, retries = 8) {
+  for (let i = 0; i < retries; i += 1) {
+    await new Promise((r) => setTimeout(r, i === 0 ? 4000 : 2000));
+    try {
+      const res = await fetch(`${publicUrl}/health`);
+      if (res.status === 200) return res;
+    } catch {
+      // retry
+    }
+  }
+  return fetch(`${publicUrl}/health`);
+}
+
+async function main() {
+  const list = await cfJson(`/d1/database?name=${encodeURIComponent(dbName)}`);
+  let db = Array.isArray(list) ? list.find((d) => d.name === dbName) : null;
+  if (!db) {
+    console.log(`Creating D1 database '${dbName}'...`);
+    db = await cfJson("/d1/database", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: dbName }),
+    });
+  }
+
+  const sql = fs
+    .readFileSync(path.join(rootDir, "migrations", "0001_init.sql"), "utf8")
+    .split(/\r?\n/)
+    .filter((l) => !l.trim().startsWith("--"))
+    .join("\n");
+  for (const stmt of sql.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean)) {
+    await cfJson(`/d1/database/${db.uuid}/query`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sql: stmt }),
+    });
+  }
+
+  const sub = await cfJson("/workers/subdomain");
+  const workerCode = fs.readFileSync(path.join(rootDir, "dist", "worker.js"), "utf8");
+  const metadata = {
+    main_module: "worker.js",
+    compatibility_date: "2026-01-15",
+    bindings: [
+      { type: "d1", name: "DB", id: db.uuid },
+      { type: "plain_text", name: "APP_NAME", text: "FilingFeed" },
+      { type: "plain_text", name: "APP_VERSION", text: "0.1.0" },
+      { type: "plain_text", name: "SEC_USER_AGENT", text: "FilingFeed/0.1 (digitalfuture-agent-api; support@kontraktor.app)" },
+      { type: "plain_text", name: "X402_NETWORK", text: fileEnv.X402_NETWORK || "eip155:8453" },
+      { type: "plain_text", name: "X402_ASSET", text: fileEnv.X402_ASSET || "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
+      { type: "plain_text", name: "X402_FACILITATOR_URL", text: fileEnv.X402_FACILITATOR_URL || "https://facilitator.payai.network" },
+      { type: "plain_text", name: "PAY_TO_ADDRESS", text: fileEnv.PAY_TO_ADDRESS },
+      { type: "plain_text", name: "X402_ENABLED", text: "true" },
+    ],
+  };
+
+  const form = new FormData();
+  form.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+  form.append("worker.js", new Blob([workerCode], { type: "application/javascript+module" }), "worker.js");
+
+  await cfJson(`/workers/scripts/${scriptName}`, { method: "PUT", body: form });
+  await cfJson(`/workers/scripts/${scriptName}/subdomain`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+  });
+
+  const publicUrl = `https://${scriptName}.${sub.subdomain}.workers.dev`;
+  console.log(`DEPLOY_SUCCESS_URL=${publicUrl}`);
+
+  const health = await waitForHealth(publicUrl);
+  console.log(`LIVE_HEALTH_STATUS=${health.status}`, await health.text());
+
+  const demo = await fetch(`${publicUrl}/demo/filings`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticker: "AAPL", forms: ["10-K", "10-Q", "8-K"] }),
+  });
+  const dj = await demo.json();
+  console.log(
+    `LIVE_DEMO_FILINGS=${demo.status} COMPANY=${dj.companyName} COUNT=${dj.filings?.length ?? 0} FIRST=${dj.filings?.[0]?.form}@${dj.filings?.[0]?.filingDate}`
+  );
+
+  const p402 = await fetch(`${publicUrl}/v1/sec/financials`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ticker: "NVDA" }),
+  });
+  const pj = await p402.json();
+  console.log(`LIVE_402=${p402.status} PAY_TO=${pj.accepts?.[0]?.payTo} AMT=${pj.accepts?.[0]?.amount}`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

@@ -1,0 +1,255 @@
+import { fetchSecFilings, fetchSecFinancials, searchFederalRegister } from "./feeds/sec.js";
+import { handleMcpRequest } from "./mcp/handler.js";
+import { getStore } from "./storage/d1.js";
+import type { Env } from "./types.js";
+import {
+  buildAgentCard,
+  buildLlmsTxt,
+  buildX402DiscoveryJson,
+  renderLandingHtml,
+} from "./web/landing.js";
+import { enforceX402Payment, type X402RouteSpec } from "./x402/middleware.js";
+
+export const PAID_ROUTES: Record<string, X402RouteSpec> = {
+  "/v1/sec/filings": {
+    path: "/v1/sec/filings",
+    method: "POST",
+    priceMicroUsdc: 2000,
+    description: "Fetch structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4, S-1, 13F) by ticker or CIK",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ticker: { type: "string", example: "NVDA" },
+        cik: { type: "string", example: "0001045810" },
+        forms: { type: "array", items: { type: "string" }, example: ["10-K", "10-Q", "8-K"] },
+        limit: { type: "integer", minimum: 1, maximum: 50, default: 15 },
+      },
+    },
+    outputExample: {
+      ticker: "NVDA",
+      cik: "0001045810",
+      companyName: "NVIDIA CORP",
+      filings: [{ form: "10-Q", filingDate: "2026-11-20", documentUrl: "https://www.sec.gov/Archives/..." }],
+    },
+  },
+  "/v1/sec/financials": {
+    path: "/v1/sec/financials",
+    method: "POST",
+    priceMicroUsdc: 3000,
+    description: "Extract normalized US-GAAP XBRL financials (revenue, net income, assets, cash, EPS) from SEC EDGAR",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ticker: { type: "string", example: "AAPL" },
+        cik: { type: "string", example: "0000320193" },
+        periods: { type: "integer", minimum: 1, maximum: 16, default: 6 },
+      },
+    },
+    outputExample: {
+      ticker: "AAPL",
+      cik: "0000320193",
+      companyName: "Apple Inc.",
+      metrics: { revenue: [{ val: 391035000000, unit: "USD", form: "10-K", fy: 2024, fp: "FY" }] },
+    },
+  },
+  "/v1/gov/regulations": {
+    path: "/v1/gov/regulations",
+    method: "POST",
+    priceMicroUsdc: 2000,
+    description: "Search US Federal Register rules, proposed rules, notices, and presidential documents",
+    inputSchema: {
+      type: "object",
+      required: ["query"],
+      properties: {
+        query: { type: "string", example: "stablecoin" },
+        type: { type: "string", enum: ["RULE", "PRORULE", "NOTICE", "PRESDOCU"] },
+        limit: { type: "integer", minimum: 1, maximum: 25, default: 10 },
+      },
+    },
+    outputExample: {
+      query: "stablecoin",
+      totalCount: 42,
+      documents: [{ documentNumber: "2026-12345", title: "...", type: "Notice", agencies: ["Treasury"] }],
+    },
+  },
+};
+
+function corsHeaders(): Record<string, string> {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, Authorization",
+    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+  };
+}
+
+function jsonRes(data: unknown, status = 200, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(data, null, 2), {
+    status,
+    headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders(), ...extra },
+  });
+}
+
+function withCors(res: Response): Response {
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(corsHeaders())) headers.set(k, v);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
+export async function handleRequest(
+  request: Request,
+  env: Env,
+  fetchFn: typeof fetch = fetch
+): Promise<Response> {
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders() });
+  }
+
+  const url = new URL(request.url);
+  const baseUrl = `${url.protocol}//${url.host}`;
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const store = getStore(env.DB);
+
+  if (request.method === "GET" && path === "/") {
+    return new Response(renderLandingHtml(baseUrl, env), {
+      status: 200,
+      headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders() },
+    });
+  }
+
+  if (request.method === "GET" && path === "/.well-known/agent.json") {
+    return jsonRes(buildAgentCard(baseUrl, env));
+  }
+
+  if (request.method === "GET" && path === "/.well-known/x402.json") {
+    return jsonRes(buildX402DiscoveryJson(baseUrl, Object.values(PAID_ROUTES), env));
+  }
+
+  if (request.method === "GET" && path === "/llms.txt") {
+    return new Response(buildLlmsTxt(baseUrl), {
+      status: 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8", ...corsHeaders() },
+    });
+  }
+
+  if (request.method === "GET" && path === "/health") {
+    const metrics = await store.getMetricsSummary();
+    return jsonRes({
+      ok: true,
+      service: env.APP_NAME || "FilingFeed",
+      version: env.APP_VERSION || "0.1.0",
+      x402Enabled: env.X402_ENABLED !== "false",
+      network: env.X402_NETWORK || "eip155:8453",
+      metrics,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  if (request.method === "POST" && path === "/mcp") {
+    return withCors(await handleMcpRequest(request, env, store, PAID_ROUTES, fetchFn));
+  }
+
+  if (request.method === "POST" && path === "/demo/filings") {
+    let body: { ticker?: string; cik?: string; forms?: string[] };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return jsonRes({ error: "Invalid JSON body" }, 400);
+    }
+    try {
+      const result = await fetchSecFilings(
+        { ticker: body.ticker || "AAPL", cik: body.cik, forms: body.forms, limit: 3 },
+        env.SEC_USER_AGENT || undefined,
+        fetchFn
+      );
+      await store.recordMetric("/demo/filings", "free");
+      return jsonRes({
+        demo: true,
+        note: "Free preview limited to 3 filings. Use POST /v1/sec/filings ($0.002 USDC) for up to 50 filings or /v1/sec/financials for XBRL financials.",
+        ...result,
+      });
+    } catch (err) {
+      await store.recordMetric("/demo/filings", "error");
+      return jsonRes({ error: err instanceof Error ? err.message : "Failed to fetch SEC filings" }, 400);
+    }
+  }
+
+  const paidSpec = PAID_ROUTES[path];
+  if (paidSpec && request.method === paidSpec.method) {
+    const pay = await enforceX402Payment(request, paidSpec, env, fetchFn);
+    if (!pay.allowed && pay.response402) {
+      await store.recordMetric(
+        pay.verifyRejected ? `${path}#verify_rejected` : path,
+        "challenge_402"
+      );
+      return withCors(pay.response402);
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = (await request.json()) as Record<string, unknown>;
+    } catch {
+      return jsonRes({ error: "Invalid JSON body" }, 400);
+    }
+
+    try {
+      const ua = env.SEC_USER_AGENT || undefined;
+      let result: unknown;
+      if (path === "/v1/sec/filings") {
+        result = await fetchSecFilings(
+          {
+            ticker: typeof body.ticker === "string" ? body.ticker : undefined,
+            cik: typeof body.cik === "string" ? body.cik : undefined,
+            forms: Array.isArray(body.forms) ? body.forms.map(String) : undefined,
+            limit: typeof body.limit === "number" ? body.limit : undefined,
+          },
+          ua,
+          fetchFn
+        );
+      } else if (path === "/v1/sec/financials") {
+        result = await fetchSecFinancials(
+          {
+            ticker: typeof body.ticker === "string" ? body.ticker : undefined,
+            cik: typeof body.cik === "string" ? body.cik : undefined,
+            periods: typeof body.periods === "number" ? body.periods : undefined,
+          },
+          ua,
+          fetchFn
+        );
+      } else {
+        result = await searchFederalRegister(
+          {
+            query: String(body.query || ""),
+            type: typeof body.type === "string" ? body.type : undefined,
+            limit: typeof body.limit === "number" ? body.limit : undefined,
+          },
+          fetchFn
+        );
+      }
+
+      const extra: Record<string, string> = {};
+      if (pay.paid && pay.settle) {
+        const settled = await pay.settle();
+        if (settled.paymentResponseHeader) {
+          extra["PAYMENT-RESPONSE"] = settled.paymentResponseHeader;
+        }
+        await store.recordMetric(path, "paid", paidSpec.priceMicroUsdc);
+      } else {
+        await store.recordMetric(path, "free");
+      }
+
+      return jsonRes(result, 200, extra);
+    } catch (err) {
+      await store.recordMetric(path, "error");
+      return jsonRes({ error: err instanceof Error ? err.message : "Upstream feed error" }, 400);
+    }
+  }
+
+  return jsonRes({ error: "Not found", discovery: `${baseUrl}/.well-known/x402.json` }, 404);
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    return handleRequest(request, env);
+  },
+};
