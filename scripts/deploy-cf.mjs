@@ -89,7 +89,7 @@ async function main() {
       { type: "d1", name: "DB", id: db.uuid },
       { type: "plain_text", name: "APP_NAME", text: "FilingFeed" },
       { type: "plain_text", name: "APP_VERSION", text: "0.1.0" },
-      { type: "plain_text", name: "SEC_USER_AGENT", text: "FilingFeed/0.1 (digitalfuture-agent-api; support@kontraktor.app)" },
+      { type: "plain_text", name: "SEC_USER_AGENT", text: "DigitalFuture FilingFeed/0.1 contact@pulauberapi.workers.dev" },
       { type: "plain_text", name: "X402_NETWORK", text: fileEnv.X402_NETWORK || "eip155:8453" },
       { type: "plain_text", name: "X402_ASSET", text: fileEnv.X402_ASSET || "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
       { type: "plain_text", name: "X402_FACILITATOR_URL", text: fileEnv.X402_FACILITATOR_URL || "https://facilitator.payai.network" },

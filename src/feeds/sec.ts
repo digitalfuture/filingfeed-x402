@@ -6,7 +6,7 @@ import type {
   SecFinancialsResult,
 } from "../types.js";
 
-const DEFAULT_SEC_UA = "FilingFeed/0.1 (digitalfuture-agent-api; support@kontraktor.app)";
+const DEFAULT_SEC_UA = "DigitalFuture FilingFeed/0.1 contact@pulauberapi.workers.dev";
 
 // Instant zero-latency lookup for top US equities before falling back to SEC full index
 const FAST_TICKER_CIK: Record<string, string> = {
