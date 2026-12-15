@@ -8,7 +8,12 @@ import {
   buildX402DiscoveryJson,
   renderLandingHtml,
 } from "./web/landing.js";
-import { enforceX402Payment, type X402RouteSpec } from "./x402/middleware.js";
+import {
+  enforceX402Payment,
+  sanitizeVerifyReason,
+  type X402RouteSpec,
+} from "./x402/middleware.js";
+import { claimUsdcApiKey, extractApiKey, lookupApiKeyBalance } from "./keys/usdc-keys.js";
 
 export const PAID_ROUTES: Record<string, X402RouteSpec> = {
   "/v1/sec/filings": {
@@ -78,8 +83,8 @@ function corsHeaders(): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, Authorization",
-    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE",
+    "Access-Control-Allow-Headers": "Content-Type, PAYMENT-SIGNATURE, X-PAYMENT, Authorization, X-API-Key",
+    "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-FilingFeed-Balance-MicroUsdc",
   };
 }
 
@@ -126,7 +131,7 @@ export async function handleRequest(
   }
 
   if (request.method === "GET" && path === "/llms.txt") {
-    return new Response(buildLlmsTxt(baseUrl), {
+    return new Response(buildLlmsTxt(baseUrl, env), {
       status: 200,
       headers: { "Content-Type": "text/plain; charset=utf-8", ...corsHeaders() },
     });
@@ -137,11 +142,50 @@ export async function handleRequest(
     return jsonRes({
       ok: true,
       service: env.APP_NAME || "FilingFeed",
-      version: env.APP_VERSION || "0.1.0",
+      version: env.APP_VERSION || "0.2.0",
       x402Enabled: env.X402_ENABLED !== "false",
       network: env.X402_NETWORK || "eip155:8453",
       metrics,
       timestamp: new Date().toISOString(),
+    });
+  }
+
+  if (request.method === "POST" && path === "/v1/keys/claim") {
+    let body: { txHash?: string; apiKey?: string };
+    try {
+      body = (await request.json()) as { txHash?: string; apiKey?: string };
+    } catch {
+      return jsonRes({ error: "Invalid JSON body" }, 400);
+    }
+    const claim = await claimUsdcApiKey(body, env, store, fetchFn);
+    await store.recordMetric("/v1/keys/claim", claim.ok ? "free" : "error");
+    return jsonRes(claim, claim.status);
+  }
+
+  if (request.method === "GET" && path === "/v1/keys/balance") {
+    const apiKey = extractApiKey(request);
+    if (!apiKey) {
+      return jsonRes(
+        { error: "Provide X-API-Key: ff_live_... or Authorization: Bearer ff_live_..." },
+        401
+      );
+    }
+    const rec = await lookupApiKeyBalance(apiKey, store);
+    if (!rec) {
+      return jsonRes({ error: "API key not found" }, 404);
+    }
+    await store.recordMetric("/v1/keys/balance", "free");
+    return jsonRes({
+      keyPrefix: rec.keyPrefix,
+      balanceMicroUsdc: rec.balanceMicroUsdc,
+      balanceUsd: Number((rec.balanceMicroUsdc / 1e6).toFixed(6)),
+      totalDepositedMicroUsdc: rec.totalDepositedMicroUsdc,
+      totalDepositedUsd: Number((rec.totalDepositedMicroUsdc / 1e6).toFixed(6)),
+      totalSpentMicroUsdc: rec.totalSpentMicroUsdc,
+      totalSpentUsd: Number((rec.totalSpentMicroUsdc / 1e6).toFixed(6)),
+      callsCount: rec.callsCount,
+      createdAt: rec.createdAt,
+      lastUsedAt: rec.lastUsedAt,
     });
   }
 
@@ -176,12 +220,14 @@ export async function handleRequest(
 
   const paidSpec = PAID_ROUTES[path];
   if (paidSpec && request.method === paidSpec.method) {
-    const pay = await enforceX402Payment(request, paidSpec, env, fetchFn);
+    const pay = await enforceX402Payment(request, paidSpec, env, fetchFn, { store });
     if (!pay.allowed && pay.response402) {
-      await store.recordMetric(
-        pay.verifyRejected ? `${path}#verify_rejected` : path,
-        "challenge_402"
-      );
+      if (pay.verifyRejected) {
+        const reason = sanitizeVerifyReason(pay.verifyReason);
+        await store.recordMetric(`${path}:verify_rejected:${reason}`, "error");
+      } else {
+        await store.recordMetric(path, "challenge_402");
+      }
       return withCors(pay.response402);
     }
 
@@ -233,7 +279,11 @@ export async function handleRequest(
         if (settled.paymentResponseHeader) {
           extra["PAYMENT-RESPONSE"] = settled.paymentResponseHeader;
         }
-        await store.recordMetric(path, "paid", paidSpec.priceMicroUsdc);
+        if (settled.remainingBalanceMicroUsdc !== undefined) {
+          extra["X-FilingFeed-Balance-MicroUsdc"] = String(settled.remainingBalanceMicroUsdc);
+        }
+        const metricRoute = pay.paymentMethod === "api_key" ? `${path}:key` : path;
+        await store.recordMetric(metricRoute, "paid", settled.ok ? paidSpec.priceMicroUsdc : 0);
       } else {
         await store.recordMetric(path, "free");
       }

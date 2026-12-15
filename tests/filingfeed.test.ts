@@ -153,7 +153,13 @@ test("MCP tools/list exposes all 4 FilingFeed tools and discovery manifests work
   assert.equal(res.status, 200);
   const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
   const names = json.result.tools.map((t) => t.name);
-  assert.deepEqual(names, ["filingfeed_info", "sec_filings", "sec_financials", "us_regulations"]);
+  assert.deepEqual(names, [
+    "filingfeed_info",
+    "claim_usdc_api_key",
+    "sec_filings",
+    "sec_financials",
+    "us_regulations",
+  ]);
 
   const x402Res = await handleRequest(
     new Request("https://filingfeed.example/.well-known/x402.json"),
@@ -163,4 +169,130 @@ test("MCP tools/list exposes all 4 FilingFeed tools and discovery manifests work
   assert.equal(x402Res.status, 200);
   const x402Json = (await x402Res.json()) as { resources: unknown[] };
   assert.equal(x402Json.resources.length, 3);
+});
+
+test("Self-Serve Base USDC API Key claim, anti-double-claim, and paid /v1/sec/filings deduction", async () => {
+  const txHash = "0x" + "cd".repeat(32);
+  const payToTopic = "0x" + mockEnv.PAY_TO_ADDRESS!.slice(2).toLowerCase().padStart(64, "0");
+  const payerTopic = "0x" + "2222222222222222222222222222222222222222".padStart(64, "0");
+  const amountHex = "0x" + (200_000).toString(16).padStart(64, "0"); // $0.20 USDC
+  const baseFetch = createMockFetch();
+
+  const mockFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes("mainnet.base.org")) {
+      return new Response(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            status: "0x1",
+            logs: [
+              {
+                address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+                topics: [
+                  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                  payerTopic,
+                  payToTopic,
+                ],
+                data: amountHex,
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return baseFetch(input, init);
+  };
+
+  const claimRes = await handleRequest(
+    new Request("https://filingfeed.example/v1/keys/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ txHash }),
+    }),
+    mockEnv,
+    mockFetch
+  );
+  assert.equal(claimRes.status, 200);
+  const claimed = (await claimRes.json()) as { ok: boolean; apiKey: string; balanceMicroUsdc: number };
+  assert.equal(claimed.ok, true);
+  assert.ok(claimed.apiKey.startsWith("ff_live_"));
+  assert.equal(claimed.balanceMicroUsdc, 200_000);
+
+  // Double-claim rejected
+  const dupRes = await handleRequest(
+    new Request("https://filingfeed.example/v1/keys/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ txHash }),
+    }),
+    mockEnv,
+    mockFetch
+  );
+  assert.equal(dupRes.status, 409);
+
+  // Paid call via X-API-Key deducts $0.002 (2000 micro-USDC)
+  const paidRes = await handleRequest(
+    new Request("https://filingfeed.example/v1/sec/filings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-API-Key": claimed.apiKey },
+      body: JSON.stringify({ ticker: "AAPL" }),
+    }),
+    mockEnv,
+    mockFetch
+  );
+  assert.equal(paidRes.status, 200);
+  assert.equal(paidRes.headers.get("x-filingfeed-balance-microusdc"), "198000");
+
+  // Balance endpoint reflects deduction
+  const balRes = await handleRequest(
+    new Request("https://filingfeed.example/v1/keys/balance", {
+      method: "GET",
+      headers: { Authorization: `Bearer ${claimed.apiKey}` },
+    }),
+    mockEnv,
+    mockFetch
+  );
+  assert.equal(balRes.status, 200);
+  const bal = (await balRes.json()) as { balanceMicroUsdc: number; callsCount: number };
+  assert.equal(bal.balanceMicroUsdc, 198_000);
+  assert.equal(bal.callsCount, 1);
+});
+
+test("MCP _meta[x402/payment] v1 compatibility succeeds on sec_filings", async () => {
+  const baseFetch = createMockFetch();
+  let verifyNet = "";
+  const mockFetch: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/verify")) {
+      const b = JSON.parse(String(init?.body || "{}")) as { paymentRequirements?: { network?: string } };
+      verifyNet = b.paymentRequirements?.network || "";
+    }
+    return baseFetch(input, init);
+  };
+
+  const res = await handleRequest(
+    new Request("https://filingfeed.example/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 7,
+        method: "tools/call",
+        params: {
+          name: "sec_filings",
+          arguments: { ticker: "AAPL" },
+          _meta: {
+            "x402/payment": { x402Version: 1, scheme: "exact", network: "base", payload: {} },
+          },
+        },
+      }),
+    }),
+    mockEnv,
+    mockFetch
+  );
+  assert.equal(res.status, 200);
+  assert.equal(verifyNet, "base");
+  assert.ok(res.headers.get("PAYMENT-RESPONSE"));
 });

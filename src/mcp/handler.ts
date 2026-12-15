@@ -1,7 +1,12 @@
 import { fetchSecFilings, fetchSecFinancials, searchFederalRegister } from "../feeds/sec.js";
 import type { MetricsStore } from "../storage/d1.js";
 import type { Env } from "../types.js";
-import { enforceX402Payment, type X402RouteSpec } from "../x402/middleware.js";
+import {
+  enforceX402Payment,
+  sanitizeVerifyReason,
+  type X402RouteSpec,
+} from "../x402/middleware.js";
+import { claimUsdcApiKey } from "../keys/usdc-keys.js";
 
 const PROTOCOL_VERSION = "2025-03-26";
 
@@ -9,13 +14,32 @@ export const MCP_TOOLS = [
   {
     name: "filingfeed_info",
     description:
-      "Free discovery tool returning FilingFeed endpoints, Base USDC x402 pricing, and supported SEC EDGAR + US Federal Register feeds.",
+      "Free discovery tool returning FilingFeed endpoints, Base USDC x402 / prepaid API key pricing, and supported SEC EDGAR + US Federal Register feeds.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "claim_usdc_api_key",
+    description:
+      "Free tool to claim or top up a self-serve prepaid API key from a Base Mainnet USDC transfer (>= $0.10 USDC). Lets Claude/Cursor/Codex call paid SEC EDGAR & regulation tools without an x402 wallet.",
+    inputSchema: {
+      type: "object",
+      required: ["txHash"],
+      properties: {
+        txHash: {
+          type: "string",
+          description: "Base Mainnet transaction hash (0x...) of your USDC transfer to FilingFeed PAY_TO_ADDRESS",
+        },
+        apiKey: {
+          type: "string",
+          description: "Optional existing ff_live_... API key to top up",
+        },
+      },
+    },
   },
   {
     name: "sec_filings",
     description:
-      "Fetch structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4, S-1, 13F) with direct document URLs for any US public company ticker or CIK. Costs $0.002 USDC via x402.",
+      "Fetch structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4, S-1, 13F) with direct document URLs for any US public company ticker or CIK. Costs $0.002 USDC via x402 or X-API-Key.",
     inputSchema: {
       type: "object",
       properties: {
@@ -120,13 +144,19 @@ export async function handleMcpRequest(
       await store.recordMetric("/mcp#filingfeed_info", "free");
       const info = {
         service: "FilingFeed",
-        version: env.APP_VERSION || "0.1.0",
+        version: env.APP_VERSION || "0.2.0",
         description: "Structured SEC EDGAR filings, XBRL financials & US Federal Register feed for AI agents",
         payment: {
-          protocol: "x402 v2",
+          protocol: "x402 v1/v2 or prepaid Base USDC API key",
           network: env.X402_NETWORK || "eip155:8453",
           asset: "USDC (Base Mainnet)",
           payTo: env.PAY_TO_ADDRESS || "",
+          prepaidApiKeys: {
+            minDepositUsd: 0.1,
+            claimTool: "claim_usdc_api_key",
+            claimEndpoint: "POST /v1/keys/claim",
+            header: "X-API-Key: ff_live_...",
+          },
         },
         pricing: {
           sec_filings: "$0.002 USDC (POST /v1/sec/filings)",
@@ -136,6 +166,23 @@ export async function handleMcpRequest(
       };
       return jsonRpcResult(id, {
         content: [{ type: "text", text: JSON.stringify(info, null, 2) }],
+      });
+    }
+
+    if (toolName === "claim_usdc_api_key") {
+      const claim = await claimUsdcApiKey(
+        {
+          txHash: typeof args.txHash === "string" ? args.txHash : undefined,
+          apiKey: typeof args.apiKey === "string" ? args.apiKey : undefined,
+        },
+        env,
+        store,
+        fetchFn
+      );
+      await store.recordMetric("/mcp#claim_usdc_api_key", claim.ok ? "free" : "error");
+      return jsonRpcResult(id, {
+        isError: !claim.ok,
+        content: [{ type: "text", text: JSON.stringify(claim, null, 2) }],
       });
     }
 
@@ -149,12 +196,18 @@ export async function handleMcpRequest(
       return jsonRpcError(id, -32601, `Unknown tool: ${toolName}`);
     }
 
-    const pay = await enforceX402Payment(request, spec, env, fetchFn);
+    const rpcMeta =
+      params._meta && typeof params._meta === "object"
+        ? (params._meta as Record<string, unknown>)
+        : undefined;
+    const pay = await enforceX402Payment(request, spec, env, fetchFn, { store, rpcMeta });
     if (!pay.allowed && pay.response402) {
-      await store.recordMetric(
-        pay.verifyRejected ? `/mcp#${toolName}#verify_rejected` : `/mcp#${toolName}`,
-        "challenge_402"
-      );
+      if (pay.verifyRejected) {
+        const reason = sanitizeVerifyReason(pay.verifyReason);
+        await store.recordMetric(`/mcp#${toolName}:verify_rejected:${reason}`, "error");
+      } else {
+        await store.recordMetric(`/mcp#${toolName}`, "challenge_402");
+      }
       return pay.response402;
     }
 
@@ -199,7 +252,11 @@ export async function handleMcpRequest(
         if (settled.paymentResponseHeader) {
           extraHeaders["PAYMENT-RESPONSE"] = settled.paymentResponseHeader;
         }
-        await store.recordMetric(`/mcp#${toolName}`, "paid", spec.priceMicroUsdc);
+        if (settled.remainingBalanceMicroUsdc !== undefined) {
+          extraHeaders["X-FilingFeed-Balance-MicroUsdc"] = String(settled.remainingBalanceMicroUsdc);
+        }
+        const metricRoute = pay.paymentMethod === "api_key" ? `/mcp#${toolName}:key` : `/mcp#${toolName}`;
+        await store.recordMetric(metricRoute, "paid", settled.ok ? spec.priceMicroUsdc : 0);
       } else {
         await store.recordMetric(`/mcp#${toolName}`, "free");
       }

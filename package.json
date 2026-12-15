@@ -1,6 +1,6 @@
 {
   "name": "filingfeed-x402",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Clean SEC EDGAR filings (10-K/10-Q/8-K/Form 4), XBRL company financials, and US Federal Register regulatory search for AI agents via x402 (USDC on Base) and Remote MCP.",
   "type": "module",

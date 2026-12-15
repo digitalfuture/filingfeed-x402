@@ -3,7 +3,7 @@
   "name": "io.github.digitalfuture/filingfeed-x402",
   "title": "FilingFeed — SEC EDGAR, XBRL & US Regulations API",
   "description": "Clean SEC EDGAR filings (10-K/10-Q/8-K/Form 4), XBRL financials & US Federal Register JSON (x402).",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "repository": {
     "url": "https://github.com/digitalfuture/filingfeed-x402",
     "source": "github"

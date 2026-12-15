@@ -7,13 +7,15 @@ export function buildAgentCard(baseUrl: string, env: Env) {
     description:
       "Structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4), normalized US-GAAP XBRL financials, and US Federal Register regulatory updates for autonomous financial & legal AI agents. Pay-per-call via x402 Base USDC.",
     url: baseUrl,
-    version: env.APP_VERSION || "0.1.0",
+    version: env.APP_VERSION || "0.2.0",
     capabilities: { streaming: false, pushNotifications: false },
     defaultInputModes: ["application/json"],
     defaultOutputModes: ["application/json"],
     endpoints: {
       mcp: `${baseUrl}/mcp`,
       x402: `${baseUrl}/.well-known/x402.json`,
+      claimApiKey: `${baseUrl}/v1/keys/claim`,
+      keyBalance: `${baseUrl}/v1/keys/balance`,
       health: `${baseUrl}/health`,
     },
     skills: [
@@ -64,10 +66,10 @@ export function buildX402DiscoveryJson(baseUrl: string, specs: X402RouteSpec[], 
   };
 }
 
-export function buildLlmsTxt(baseUrl: string): string {
+export function buildLlmsTxt(baseUrl: string, env: Env = {}): string {
   return `# FilingFeed — SEC EDGAR & US Federal Register x402 API + Remote MCP
 
-> Clean, token-efficient financial and regulatory JSON feeds for autonomous AI agents. Zero API keys, pay-per-call via x402 v2 (Base Mainnet USDC).
+> Clean, token-efficient financial and regulatory JSON feeds for autonomous AI agents. Pay-per-call via x402 v1/v2 (Base Mainnet USDC) or self-serve prepaid Base USDC API keys.
 
 ## Discovery
 - x402 Manifest: ${baseUrl}/.well-known/x402.json
@@ -75,10 +77,16 @@ export function buildLlmsTxt(baseUrl: string): string {
 - Remote MCP (Streamable HTTP): ${baseUrl}/mcp
 - Health & Metrics: ${baseUrl}/health
 
-## Paid Endpoints (x402 v2 / Base USDC)
+## Paid Endpoints (x402 v1/v2 or X-API-Key / Base USDC)
 - POST ${baseUrl}/v1/sec/filings — $0.002 USDC — Recent 10-K, 10-Q, 8-K, Form 4, S-1, 13F filings for any US stock ticker or CIK.
 - POST ${baseUrl}/v1/sec/financials — $0.003 USDC — Normalized XBRL US-GAAP metrics (revenue, netIncome, operatingIncome, assets, cashAndEquivalents, epsDiluted).
 - POST ${baseUrl}/v1/gov/regulations — $0.002 USDC — Search US Federal Register rules, proposed rules, notices, and presidential documents.
+
+## Self-Serve Base USDC Prepaid API Keys (No x402 Wallet Required)
+- Send >= $0.10 USDC on Base Mainnet to ${env.PAY_TO_ADDRESS || "PAY_TO_ADDRESS"}
+- POST ${baseUrl}/v1/keys/claim with {"txHash":"0x..."} (or MCP tool claim_usdc_api_key) to receive an instant ff_live_... key
+- Pass X-API-Key: ff_live_... (or Authorization: Bearer ff_live_...) on any paid REST or MCP call
+- GET ${baseUrl}/v1/keys/balance to check remaining micro-USDC balance
 
 ## Free Demo
 - POST ${baseUrl}/demo/filings — Free preview returning up to 3 latest SEC filings for any ticker (e.g. {"ticker":"AAPL"}).
@@ -153,6 +161,14 @@ export function renderLandingHtml(baseUrl: string, env: Env): string {
         <button id="btn">Fetch Filings</button>
       </div>
       <pre id="out">Click "Fetch Filings" to query live SEC EDGAR data...</pre>
+    </div>
+
+    <div class="card" style="margin-bottom:20px;">
+      <h3>No x402 Wallet? Self-Serve Base USDC API Keys (Claude / Cursor / REST)</h3>
+      <pre># 1. Send &gt;= $0.10 USDC on Base Mainnet to: ${payTo}
+# 2. Claim instant API key (on-chain verified in ~2s, zero KYC):
+curl -X POST ${baseUrl}/v1/keys/claim -H "Content-Type: application/json" -d '{"txHash":"0xYOUR_BASE_TX_HASH"}'
+# 3. Pass X-API-Key: ff_live_... on any /v1/* or /mcp call ($0.002-$0.003 deducted per call)</pre>
     </div>
 
     <div class="card">

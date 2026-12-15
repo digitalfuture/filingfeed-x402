@@ -67,17 +67,24 @@ async function main() {
     });
   }
 
-  const sql = fs
-    .readFileSync(path.join(rootDir, "migrations", "0001_init.sql"), "utf8")
-    .split(/\r?\n/)
-    .filter((l) => !l.trim().startsWith("--"))
-    .join("\n");
-  for (const stmt of sql.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean)) {
-    await cfJson(`/d1/database/${db.uuid}/query`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sql: stmt }),
-    });
+  const migDir = path.join(rootDir, "migrations");
+  const migFiles = fs
+    .readdirSync(migDir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort();
+  for (const file of migFiles) {
+    const sql = fs
+      .readFileSync(path.join(migDir, file), "utf8")
+      .split(/\r?\n/)
+      .filter((l) => !l.trim().startsWith("--"))
+      .join("\n");
+    for (const stmt of sql.split(/;\s*(?:\r?\n|$)/).map((s) => s.trim()).filter(Boolean)) {
+      await cfJson(`/d1/database/${db.uuid}/query`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sql: stmt }),
+      });
+    }
   }
 
   const sub = await cfJson("/workers/subdomain");
@@ -88,7 +95,7 @@ async function main() {
     bindings: [
       { type: "d1", name: "DB", id: db.uuid },
       { type: "plain_text", name: "APP_NAME", text: "FilingFeed" },
-      { type: "plain_text", name: "APP_VERSION", text: "0.1.0" },
+      { type: "plain_text", name: "APP_VERSION", text: "0.2.0" },
       { type: "plain_text", name: "SEC_USER_AGENT", text: "DigitalFuture FilingFeed/0.1 contact@pulauberapi.workers.dev" },
       { type: "plain_text", name: "X402_NETWORK", text: fileEnv.X402_NETWORK || "eip155:8453" },
       { type: "plain_text", name: "X402_ASSET", text: fileEnv.X402_ASSET || "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913" },
