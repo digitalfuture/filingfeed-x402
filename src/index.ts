@@ -126,6 +126,11 @@ export async function handleRequest(
     return jsonRes(buildAgentCard(baseUrl, env));
   }
 
+  if (request.method === "GET" && path === "/favicon.ico") {
+    const bytes = Uint8Array.from(atob("AAABAAEAEBAAAAEAIACKAAAAFgAAAIlQTkcNChoKAAAADUlIRFIAAAAQAAAAEAgGAAAAH/P/YQAAAFFJREFUeNpjUNZ1+k8JZgAR3PziZGHaG2Cx9wcYk2UATDM+Q3AagK4ZlyFYDcCmAZchGAagK3z04gMY4zKE+gZQ7AWqBCJVopEqCYm+eYESDAA40KQwEmzfKgAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+    return withCors(new Response(bytes, { status: 200, headers: { "Content-Type": "image/x-icon", "Cache-Control": "public, max-age=86400" } }));
+  }
+
   if (request.method === "GET" && path === "/.well-known/x402.json") {
     return jsonRes(buildX402DiscoveryJson(baseUrl, Object.values(PAID_ROUTES), env));
   }
@@ -169,6 +174,7 @@ export async function handleRequest(
         title: env.APP_NAME || "FilingFeed",
         version: env.APP_VERSION || "0.2.0",
         description: "Normalized SEC EDGAR filings, US-GAAP XBRL financials & US Federal Register search API.",
+        contact: { name: "DigitalFuture", email: "contact@pulauberapi.workers.dev", url: "https://github.com/digitalfuture" },
       },
       servers: [{ url: baseUrl }],
       paths,
