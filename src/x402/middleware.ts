@@ -128,6 +128,25 @@ export function buildPaymentRequiredPayload(
       mcpTool: "claim_usdc_api_key",
       header: "X-API-Key: ff_live_...",
       cardCheckout: buildPolarCardCheckoutInfo(),
+      storefronts: {
+        "agensiSkill": {
+          "name": "SEC EDGAR and XBRL Financial Analyst",
+          "priceUsd": 7,
+          "url": "https://www.agensi.io/skills/sec-edgar-and-xbrl-financial-analyst"
+        },
+        "agensiBundle": {
+          "name": "Complete AI Agent Security & SEC Data Bundle",
+          "priceUsd": 15,
+          "savingsPct": 29,
+          "url": "https://www.agensi.io/bundles/complete-ai-agent-security-sec-data-bundle"
+        },
+        "apifyActor": {
+          "name": "FilingFeed SEC EDGAR & XBRL",
+          "pricePerEventUsd": 0.01,
+          "url": "https://apify.com/digitalfuture/filingfeed-sec-edgar"
+        },
+        "creatorStorefront": "https://www.agensi.io/creators/digitalfuture"
+      },
     },
     extensions: {
       bazaar: {
