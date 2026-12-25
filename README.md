@@ -1,5 +1,17 @@
 # FilingFeed — SEC EDGAR, XBRL Financials & US Federal Register x402 API + Remote MCP
 
+
+<!-- QUICK_PAY_START -->
+## Quick Payment Options (Card or Crypto)
+
+- **💳 Card / Apple Pay (No crypto wallet required):** Buy a prepaid credit pack (**$5 / $10 / $20**, never expires) via [**Polar.sh Checkout**](https://buy.polar.sh/polar_cl_FJa66QZyMpP1QpVxGxYcrYiz4Qd4GBmGywNSV1uySi6) and pass `X-API-Key: DF_LIVE_-...` across **all 8 DigitalFuture REST API & Remote MCP services**.
+- **⚡ Dual-Rail `x402` USDC (Pay-Per-Call, Zero API Key):**
+  - **Base Mainnet (`eip155:8453`):** `0x09E9519dC2b8492E5A272945e15d70199B8aF6B4`
+  - **Solana Mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`):** `5Krb4iAfhSUapx3Bq6P21WDRLGgCkpGPfHMexaM1kqKy`
+- **Apify Store (`$0.01`/query):** https://apify.com/digitalfuture/filingfeed-sec-edgar
+- **Agensi Skill (`$7` / Bundle `$15`):** https://www.agensi.io/skills/sec-edgar-and-xbrl-financial-analyst
+<!-- QUICK_PAY_END -->
+
 Clean, token-efficient **SEC EDGAR** filings (`10-K`, `10-Q`, `8-K`, `Form 4`, `S-1`, `13F`), normalized **US-GAAP XBRL financials**, and **US Federal Register** regulatory search built for autonomous financial, trading, and compliance AI agents.
 
 - **Live Endpoint:** https://filingfeed.pulauberapi.workers.dev
