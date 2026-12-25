@@ -14,12 +14,15 @@ const PROTOCOL_VERSION = "2025-03-26";
 export const MCP_TOOLS = [
   {
     name: "filingfeed_info",
+    title: "FilingFeed Info & Pricing",
     description:
       "Free discovery tool returning FilingFeed endpoints, Base USDC x402 / prepaid API key pricing, and supported SEC EDGAR + US Federal Register feeds.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { title: "FilingFeed Info & Pricing", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "claim_usdc_api_key",
+    title: "Claim Prepaid Base USDC API Key",
     description:
       "Free tool to claim or top up a self-serve prepaid API key from a Base Mainnet USDC transfer (>= $0.10 USDC). Lets Claude/Cursor/Codex call paid SEC EDGAR & regulation tools without an x402 wallet.",
     inputSchema: {
@@ -36,9 +39,11 @@ export const MCP_TOOLS = [
         },
       },
     },
+    annotations: { title: "Claim Prepaid Base USDC API Key", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   {
     name: "sec_filings",
+    title: "Fetch SEC EDGAR Filings",
     description:
       "Fetch structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4, S-1, 13F) with direct document URLs for any US public company ticker or CIK. Costs $0.002 USDC via x402 or X-API-Key.",
     inputSchema: {
@@ -54,9 +59,11 @@ export const MCP_TOOLS = [
         limit: { type: "integer", minimum: 1, maximum: 50, description: "Max filings to return (default 15)" },
       },
     },
+    annotations: { title: "Fetch SEC EDGAR Filings", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: "sec_financials",
+    title: "Extract US-GAAP XBRL Financials",
     description:
       "Extract normalized US-GAAP XBRL financial metrics (revenue, netIncome, operatingIncome, assets, cashAndEquivalents, epsDiluted) directly from SEC EDGAR. Costs $0.003 USDC via x402.",
     inputSchema: {
@@ -67,9 +74,11 @@ export const MCP_TOOLS = [
         periods: { type: "integer", minimum: 1, maximum: 16, description: "Number of recent 10-K/10-Q periods (default 6)" },
       },
     },
+    annotations: { title: "Extract US-GAAP XBRL Financials", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
     name: "us_regulations",
+    title: "Search US Federal Register",
     description:
       "Search recent US Federal Register rules, proposed rules, notices, and executive orders (SEC, FTC, Treasury, CFTC, etc.). Costs $0.002 USDC via x402.",
     inputSchema: {
@@ -81,6 +90,7 @@ export const MCP_TOOLS = [
       },
       required: ["query"],
     },
+    annotations: { title: "Search US Federal Register", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
 ];
 
