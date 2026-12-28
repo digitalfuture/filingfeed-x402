@@ -11,82 +11,123 @@ import { POLAR_CHECKOUT_URL } from "../keys/polar-keys.js";
 
 const PROTOCOL_VERSION = "2025-03-26";
 
+const TOOL_ALIASES: Record<string, string> = {
+  filingfeed_info: "get_filingfeed_info",
+  sec_filings: "search_sec_filings",
+  sec_financials: "get_sec_financials",
+  us_regulations: "search_us_regulations",
+};
+
 export const MCP_TOOLS = [
   {
-    name: "filingfeed_info",
-    title: "FilingFeed Info & Pricing",
+    name: "get_filingfeed_info",
+    title: "Get FilingFeed Info & Pricing",
     description:
-      "Free discovery tool returning FilingFeed endpoints, Base USDC x402 / prepaid API key pricing, and supported SEC EDGAR + US Federal Register feeds.",
+      "Free discovery tool returning FilingFeed capabilities, live pricing in Base & Solana USDC (x402 or prepaid API keys), Polar.sh card credits, and storefront links. Returns a JSON object with service, version, payment, and pricing; never fails on valid JSON-RPC calls.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
-    annotations: { title: "FilingFeed Info & Pricing", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    annotations: { title: "Get FilingFeed Info & Pricing", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
     name: "claim_usdc_api_key",
     title: "Claim Prepaid Base USDC API Key",
     description:
-      "Free tool to claim or top up a self-serve prepaid API key from a Base Mainnet USDC transfer (>= $0.10 USDC). Lets Claude/Cursor/Codex call paid SEC EDGAR & regulation tools without an x402 wallet.",
+      "Free tool to claim or top up a self-serve prepaid API key from a Base Mainnet USDC transfer (>= $0.10 USDC) so Claude/Cursor/Codex can call paid SEC EDGAR & regulation tools without an x402 wallet. Returns JSON with ok, apiKey (ff_live_...), and balanceMicroUsdc; returns isError=true if txHash is invalid, already claimed, or below $0.10 USDC.",
     inputSchema: {
       type: "object",
       required: ["txHash"],
       properties: {
         txHash: {
           type: "string",
-          description: "Base Mainnet transaction hash (0x...) of your USDC transfer to FilingFeed PAY_TO_ADDRESS",
+          description: "Base Mainnet 0x transaction hash (66-char hex) of a confirmed USDC transfer (>= $0.10) to FilingFeed PAY_TO_ADDRESS.",
         },
         apiKey: {
           type: "string",
-          description: "Optional existing ff_live_... API key to top up",
+          description: "Optional existing ff_live_... API key to top up instead of issuing a new key.",
         },
       },
     },
     annotations: { title: "Claim Prepaid Base USDC API Key", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   {
-    name: "sec_filings",
-    title: "Fetch SEC EDGAR Filings",
+    name: "search_sec_filings",
+    title: "Search SEC EDGAR Filings",
     description:
-      "Fetch structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4, S-1, 13F) with direct document URLs for any US public company ticker or CIK. Costs $0.002 USDC via x402 or X-API-Key.",
+      "Paid ($0.002 USDC via x402 or X-API-Key). Fetches structured SEC EDGAR filings (10-K, 10-Q, 8-K, Form 4, S-1, 13F) with direct document URLs for any US public company ticker or CIK. Returns JSON with companyName, cik, filings[] (form, filingDate, reportDate, url); returns HTTP 402 if unpaid or isError=true if ticker/CIK is missing or unknown.",
     inputSchema: {
       type: "object",
       properties: {
-        ticker: { type: "string", description: "US stock ticker, e.g. AAPL, NVDA, MSFT, COIN" },
-        cik: { type: "string", description: "Optional 10-digit SEC CIK (alternative to ticker)" },
+        ticker: {
+          type: "string",
+          description: "US stock ticker symbol (provide ticker or cik), e.g. 'AAPL', 'NVDA', 'MSFT', 'COIN'.",
+        },
+        cik: {
+          type: "string",
+          description: "Optional 10-digit SEC Central Index Key (alternative to ticker), e.g. '0000320193'.",
+        },
         forms: {
           type: "array",
           items: { type: "string" },
-          description: "Optional form filter, e.g. ['10-K', '10-Q', '8-K']",
+          description: "Optional SEC form type filter array, e.g. ['10-K', '10-Q', '8-K'].",
         },
-        limit: { type: "integer", minimum: 1, maximum: 50, description: "Max filings to return (default 15)" },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          description: "Maximum number of recent filings to return (1-50, default 15).",
+        },
       },
     },
-    annotations: { title: "Fetch SEC EDGAR Filings", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { title: "Search SEC EDGAR Filings", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
-    name: "sec_financials",
-    title: "Extract US-GAAP XBRL Financials",
+    name: "get_sec_financials",
+    title: "Get US-GAAP XBRL Financials",
     description:
-      "Extract normalized US-GAAP XBRL financial metrics (revenue, netIncome, operatingIncome, assets, cashAndEquivalents, epsDiluted) directly from SEC EDGAR. Costs $0.003 USDC via x402.",
+      "Paid ($0.003 USDC via x402 or X-API-Key). Extracts normalized US-GAAP XBRL financial metrics (revenue, netIncome, operatingIncome, assets, cashAndEquivalents, epsDiluted) directly from SEC EDGAR companyfacts. Returns JSON with entityName, cik, and metrics; returns HTTP 402 if unpaid or isError=true if ticker/CIK is invalid.",
     inputSchema: {
       type: "object",
       properties: {
-        ticker: { type: "string", description: "US stock ticker, e.g. AAPL, NVDA" },
-        cik: { type: "string", description: "Optional SEC CIK" },
-        periods: { type: "integer", minimum: 1, maximum: 16, description: "Number of recent 10-K/10-Q periods (default 6)" },
+        ticker: {
+          type: "string",
+          description: "US stock ticker symbol (provide ticker or cik), e.g. 'AAPL', 'NVDA', 'MSFT'.",
+        },
+        cik: {
+          type: "string",
+          description: "Optional 10-digit SEC CIK (alternative to ticker), e.g. '0000320193'.",
+        },
+        periods: {
+          type: "integer",
+          minimum: 1,
+          maximum: 16,
+          description: "Number of recent 10-K/10-Q periods to include per metric (1-16, default 6).",
+        },
       },
     },
-    annotations: { title: "Extract US-GAAP XBRL Financials", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    annotations: { title: "Get US-GAAP XBRL Financials", readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   },
   {
-    name: "us_regulations",
+    name: "search_us_regulations",
     title: "Search US Federal Register",
     description:
-      "Search recent US Federal Register rules, proposed rules, notices, and executive orders (SEC, FTC, Treasury, CFTC, etc.). Costs $0.002 USDC via x402.",
+      "Paid ($0.002 USDC via x402 or X-API-Key). Searches recent US Federal Register rules, proposed rules, notices, and executive orders (SEC, FTC, Treasury, CFTC, etc.). Returns JSON with totalCount and documents[] (documentNumber, title, agencies, abstract, html_url, pdf_url); returns HTTP 402 if unpaid or isError=true on empty query.",
     inputSchema: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Search term, e.g. 'artificial intelligence', 'stablecoin', 'cybersecurity'" },
-        type: { type: "string", enum: ["RULE", "PRORULE", "NOTICE", "PRESDOCU"], description: "Optional document type filter" },
-        limit: { type: "integer", minimum: 1, maximum: 25, description: "Max documents to return (default 10)" },
+        query: {
+          type: "string",
+          description: "Search keywords, e.g. 'artificial intelligence', 'stablecoin', 'cybersecurity'.",
+        },
+        type: {
+          type: "string",
+          enum: ["RULE", "PRORULE", "NOTICE", "PRESDOCU"],
+          description: "Optional Federal Register document type filter (default: all types).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 25,
+          description: "Maximum number of matching documents to return (1-25, default 10).",
+        },
       },
       required: ["query"],
     },
@@ -132,7 +173,7 @@ export async function handleMcpRequest(
       capabilities: { tools: { listChanged: false } },
       serverInfo: {
         name: env.APP_NAME || "FilingFeed",
-        version: env.APP_VERSION || "0.1.0",
+        version: env.APP_VERSION || "0.2.1",
       },
     });
   }
@@ -148,14 +189,16 @@ export async function handleMcpRequest(
 
   if (method === "tools/call") {
     const params = body.params || {};
-    const toolName = String(params.name || "");
+    const rawToolName = String(params.name || "");
+    const toolName = TOOL_ALIASES[rawToolName] ?? rawToolName;
     const args = (params.arguments || {}) as Record<string, unknown>;
 
-    if (toolName === "filingfeed_info") {
-      await store.recordMetric("/mcp#filingfeed_info", "free");
+    if (toolName === "get_filingfeed_info") {
+      await store.recordMetric("/mcp#get_filingfeed_info", "free");
       const info = {
         service: "FilingFeed",
-        version: env.APP_VERSION || "0.2.0",
+        version: env.APP_VERSION || "0.2.1",
+        brandPortal: "https://digitalfuture.cloud.run",
         description: "Structured SEC EDGAR filings, XBRL financials & US Federal Register feed for AI agents",
         payment: {
           protocol: "x402 v1/v2 or prepaid Base USDC API key",
@@ -174,6 +217,12 @@ export async function handleMcpRequest(
                     "priceUsd": 15,
                     "savingsPct": 29,
                     "url": "https://www.agensi.io/bundles/complete-ai-agent-security-sec-data-bundle"
+                  },
+                  "agensiFinanceBundle": {
+                    "name": "Finance, Tax and SEC EDGAR Agent Pack",
+                    "priceUsd": 9,
+                    "savingsPct": 31,
+                    "url": "https://www.agensi.io/bundles/finance-tax-and-sec-edgar-agent-pack"
                   },
                   "apifyActor": {
                     "name": "FilingFeed SEC EDGAR & XBRL",
@@ -195,9 +244,9 @@ export async function handleMcpRequest(
           },
         },
         pricing: {
-          sec_filings: "$0.002 USDC (POST /v1/sec/filings)",
-          sec_financials: "$0.003 USDC (POST /v1/sec/financials)",
-          us_regulations: "$0.002 USDC (POST /v1/gov/regulations)",
+          search_sec_filings: "$0.002 USDC (POST /v1/sec/filings)",
+          get_sec_financials: "$0.003 USDC (POST /v1/sec/financials)",
+          search_us_regulations: "$0.002 USDC (POST /v1/gov/regulations)",
         },
       };
       return jsonRpcResult(id, {
@@ -223,9 +272,9 @@ export async function handleMcpRequest(
     }
 
     const specMap: Record<string, X402RouteSpec> = {
-      sec_filings: specs["/v1/sec/filings"],
-      sec_financials: specs["/v1/sec/financials"],
-      us_regulations: specs["/v1/gov/regulations"],
+      search_sec_filings: specs["/v1/sec/filings"],
+      get_sec_financials: specs["/v1/sec/financials"],
+      search_us_regulations: specs["/v1/gov/regulations"],
     };
     const spec = specMap[toolName];
     if (!spec) {
@@ -250,7 +299,7 @@ export async function handleMcpRequest(
     try {
       const ua = env.SEC_USER_AGENT || undefined;
       let data: unknown;
-      if (toolName === "sec_filings") {
+      if (toolName === "search_sec_filings") {
         data = await fetchSecFilings(
           {
             ticker: typeof args.ticker === "string" ? args.ticker : undefined,
@@ -261,7 +310,7 @@ export async function handleMcpRequest(
           ua,
           fetchFn
         );
-      } else if (toolName === "sec_financials") {
+      } else if (toolName === "get_sec_financials") {
         data = await fetchSecFinancials(
           {
             ticker: typeof args.ticker === "string" ? args.ticker : undefined,

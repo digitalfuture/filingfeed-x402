@@ -151,15 +151,77 @@ test("MCP tools/list exposes all 4 FilingFeed tools and discovery manifests work
   });
   const res = await handleRequest(req, mockEnv, createMockFetch());
   assert.equal(res.status, 200);
-  const json = (await res.json()) as { result: { tools: Array<{ name: string }> } };
+  const json = (await res.json()) as {
+    result: {
+      tools: Array<{
+        name: string;
+        title?: string;
+        annotations?: Record<string, unknown>;
+        inputSchema?: { properties?: Record<string, { description?: string }> };
+      }>;
+    };
+  };
   const names = json.result.tools.map((t) => t.name);
   assert.deepEqual(names, [
-    "filingfeed_info",
+    "get_filingfeed_info",
     "claim_usdc_api_key",
-    "sec_filings",
-    "sec_financials",
-    "us_regulations",
+    "search_sec_filings",
+    "get_sec_financials",
+    "search_us_regulations",
   ]);
+  for (const tool of json.result.tools) {
+    assert.ok(tool.title && tool.title.length > 0, `Missing title on ${tool.name}`);
+    assert.ok(tool.annotations, `Missing annotations on ${tool.name}`);
+    for (const [propName, propDef] of Object.entries(tool.inputSchema?.properties ?? {})) {
+      assert.ok(
+        propDef.description && propDef.description.length > 5,
+        `Missing description on ${tool.name}.${propName}`
+      );
+    }
+  }
+
+  // Canonical info tool returns brandPortal + agensiFinanceBundle
+  const infoRes = await handleRequest(
+    new Request("https://filingfeed.example/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_filingfeed_info", arguments: {} },
+      }),
+    }),
+    mockEnv,
+    createMockFetch()
+  );
+  assert.equal(infoRes.status, 200);
+  const infoJson = (await infoRes.json()) as { result: { content: Array<{ text: string }> } };
+  const infoPayload = JSON.parse(infoJson.result.content[0].text) as {
+    brandPortal: string;
+    payment: { storefronts: { agensiFinanceBundle: { priceUsd: number } } };
+  };
+  assert.equal(infoPayload.brandPortal, "https://digitalfuture.cloud.run");
+  assert.equal(infoPayload.payment.storefronts.agensiFinanceBundle.priceUsd, 9);
+
+  // Silent backwards-compatibility alias for legacy callers of filingfeed_info
+  const aliasRes = await handleRequest(
+    new Request("https://filingfeed.example/mcp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "filingfeed_info", arguments: {} },
+      }),
+    }),
+    mockEnv,
+    createMockFetch()
+  );
+  assert.equal(aliasRes.status, 200);
+  const aliasJson = (await aliasRes.json()) as { result: { content: Array<{ text: string }> } };
+  assert.ok(aliasJson.result.content[0].text.includes("FilingFeed"));
 
   const x402Res = await handleRequest(
     new Request("https://filingfeed.example/.well-known/x402.json"),
