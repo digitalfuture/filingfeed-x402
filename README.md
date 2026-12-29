@@ -10,8 +10,10 @@
   - **Solana Mainnet (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`):** `5Krb4iAfhSUapx3Bq6P21WDRLGgCkpGPfHMexaM1kqKy`
 - **Apify Store (`$0.01`/query):** https://apify.com/digitalfuture/filingfeed-sec-edgar
 - **Agensi Skill (`$7` / Bundle `$15`):** https://www.agensi.io/skills/sec-edgar-and-xbrl-financial-analyst
+- **🚀 30-Second Quickstart (Claude Code, Cursor, LangGraph, OpenAI Agents):** https://github.com/digitalfuture/mcp-x402-quickstart
 <!-- QUICK_PAY_END -->
 
+[![digitalfuture/filingfeed-x402 MCP server](https://glama.ai/mcp/servers/digitalfuture/filingfeed-x402/badges/score.svg)](https://glama.ai/mcp/servers/digitalfuture/filingfeed-x402)
 [![FilingFeed MCP on mcprush](https://mcprush.com/badge/filingfeed-sec-edgar-xbrl-us-regulations-api-mcp/score.svg)](https://mcprush.com/to/filingfeed-sec-edgar-xbrl-us-regulations-api-mcp?ref=badge)
 
 Clean, token-efficient **SEC EDGAR** filings (`10-K`, `10-Q`, `8-K`, `Form 4`, `S-1`, `13F`), normalized **US-GAAP XBRL financials**, and **US Federal Register** regulatory search built for autonomous financial, trading, and compliance AI agents.
