@@ -12,6 +12,8 @@
 - **Agensi Skill (`$7` / Bundle `$15`):** https://www.agensi.io/skills/sec-edgar-and-xbrl-financial-analyst
 <!-- QUICK_PAY_END -->
 
+[![FilingFeed MCP on mcprush](https://mcprush.com/badge/filingfeed-sec-edgar-xbrl-us-regulations-api-mcp/score.svg)](https://mcprush.com/to/filingfeed-sec-edgar-xbrl-us-regulations-api-mcp?ref=badge)
+
 Clean, token-efficient **SEC EDGAR** filings (`10-K`, `10-Q`, `8-K`, `Form 4`, `S-1`, `13F`), normalized **US-GAAP XBRL financials**, and **US Federal Register** regulatory search built for autonomous financial, trading, and compliance AI agents.
 
 - **Live Endpoint:** https://filingfeed.pulauberapi.workers.dev
