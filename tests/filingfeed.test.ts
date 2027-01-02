@@ -201,7 +201,7 @@ test("MCP tools/list exposes all 4 FilingFeed tools and discovery manifests work
     brandPortal: string;
     payment: { storefronts: { agensiFinanceBundle: { priceUsd: number } } };
   };
-  assert.equal(infoPayload.brandPortal, "https://digitalfuture.cloud.run");
+  assert.equal(infoPayload.brandPortal, "https://digitalfuture.app");
   assert.equal(infoPayload.payment.storefronts.agensiFinanceBundle.priceUsd, 9);
 
   // Silent backwards-compatibility alias for legacy callers of filingfeed_info

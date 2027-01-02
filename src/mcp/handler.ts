@@ -198,7 +198,7 @@ export async function handleMcpRequest(
       const info = {
         service: "FilingFeed",
         version: env.APP_VERSION || "0.2.1",
-        brandPortal: "https://digitalfuture.cloud.run",
+        brandPortal: "https://digitalfuture.app",
         description: "Structured SEC EDGAR filings, XBRL financials & US Federal Register feed for AI agents",
         payment: {
           protocol: "x402 v1/v2 or prepaid Base USDC API key",
